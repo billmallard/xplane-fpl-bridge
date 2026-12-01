@@ -64,7 +64,9 @@ if(XPSDK)
     set_target_properties(xplane_fpl_bridge PROPERTIES OUTPUT_NAME win LINK_FLAGS "/MANIFEST:NO")
   elseif(APPLE)
     target_compile_definitions(xplane_fpl_bridge PRIVATE APL=1 IBM=0 LIN=0)
-    target_link_libraries(xplane_fpl_bridge PRIVATE "-F${XPSDK}/Libraries/Mac" "-framework XPLM")
+    # XPLM resolves when X-Plane loads the plugin, as on Linux. Linking the SDK's
+    # framework fails anyway: zip extraction turns its symlinks into text files.
+    target_link_libraries(xplane_fpl_bridge PRIVATE "-undefined dynamic_lookup")
     set_target_properties(xplane_fpl_bridge PROPERTIES OUTPUT_NAME mac)
   else()
     # Linux: XPLM symbols resolve when X-Plane loads the plugin; nothing to link.
