@@ -1,0 +1,10 @@
+xplane-fpl-bridge
+Copyright 2026 Bill Mallard and AeroCommons contributors
+
+This product includes software derived from xplane-bench
+(https://github.com/billmallard/xplane-bench), licensed under the Apache
+License, Version 2.0: the X-Plane flight plan handling in src/plugin.c started
+from xplane-bench's plugin/xpbench.c.
+
+The X-Plane SDK (Laminar Research) is fetched at build time under its own
+licence and is not distributed in this repository.

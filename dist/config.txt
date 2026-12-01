@@ -1,0 +1,15 @@
+# xplane-fpl-bridge configuration. Lines are "key = value"; # starts a comment.
+# Restart X-Plane (or reload plugins) after editing.
+
+# Address to listen on. 127.0.0.1 accepts connections from this computer only.
+# If fix-gateway runs on another computer, set this to this computer's LAN
+# address. There is no password: anything on your network that can reach
+# this port can load a flight plan into the sim.
+bind = 127.0.0.1
+
+# TCP port fix-gateway connects to.
+port = 49820
+
+# Milliseconds to wait after loading a plan before reading it back, so
+# X-Plane can finish looking up navaids.
+settle_ms = 4000

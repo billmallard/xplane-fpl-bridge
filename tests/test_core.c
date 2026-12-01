@@ -1,0 +1,283 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * The core against a fake sim. The fake's "flight plan text" is a list of
+ * lines: "P <id>" adds a primary entry, "A <id>" an approach entry. Loading
+ * text replaces device 0's plans, as XPLMLoadFMSFlightPlan does.
+ */
+#define _CRT_SECURE_NO_WARNINGS
+#include <stdlib.h>
+
+#include "check.h"
+#include "core.h"
+#include "json.h"
+
+#define MAXE 64
+
+typedef struct {
+    char text[2][4096];
+    char ids[FPLB_N_FPL][MAXE][16];
+    int count[FPLB_N_FPL];
+    int dest[FPLB_N_FPL];
+    int loads;
+} fake_sim;
+
+static fake_sim sim;
+
+static int f_count(void *ctx, int fpl) { (void)ctx; return sim.count[fpl]; }
+static void f_entry(void *ctx, int fpl, int i, fplb_entry *e)
+{
+    (void)ctx;
+    e->type = 512; /* xplm_Nav_Fix */
+    strcpy(e->id, sim.ids[fpl][i]);
+    e->alt = 3000;
+    e->lat = 34.5f + (float)i;
+    e->lon = -120.0f;
+}
+static int f_get_dest(void *ctx, int fpl) { (void)ctx; return sim.dest[fpl]; }
+static void f_set_dest(void *ctx, int fpl, int i) { (void)ctx; sim.dest[fpl] = i; }
+static void f_direct(void *ctx, int fpl, int i) { (void)ctx; sim.dest[fpl] = i; }
+static void f_load(void *ctx, int device, const char *text, unsigned len)
+{
+    char buf[4096];
+    char *line;
+    (void)ctx;
+    sim.loads++;
+    memcpy(sim.text[device], text, len);
+    sim.text[device][len] = 0;
+    sim.count[FPLB_FPL_PRIMARY + device] = sim.count[FPLB_FPL_APPROACH + device] = 0;
+    memcpy(buf, text, len);
+    buf[len] = 0;
+    for (line = strtok(buf, "\n"); line; line = strtok(NULL, "\n")) {
+        int fpl = line[0] == 'P' ? FPLB_FPL_PRIMARY + device : line[0] == 'A' ? FPLB_FPL_APPROACH + device : -1;
+        if (fpl < 0 || strlen(line) < 3) continue;
+        strncpy(sim.ids[fpl][sim.count[fpl]++], line + 2, 15);
+    }
+    sim.dest[FPLB_FPL_PRIMARY + device] = sim.count[FPLB_FPL_PRIMARY + device] > 1 ? 1 : 0;
+    sim.dest[FPLB_FPL_APPROACH + device] = 0;
+}
+static unsigned f_save(void *ctx, int device, char *buf, unsigned cap)
+{
+    unsigned need = (unsigned)strlen(sim.text[device]) + 1;
+    (void)ctx;
+    if (need == 1) return 0;
+    memcpy(buf, sim.text[device], need <= cap ? need : cap);
+    return need;
+}
+
+/* captured output */
+static char out[1 << 20];
+static size_t out_len;
+static void f_send(void *ctx, const char *data, size_t len)
+{
+    (void)ctx;
+    if (out_len + len < sizeof(out)) {
+        memcpy(out + out_len, data, len);
+        out_len += len;
+        out[out_len] = 0;
+    }
+}
+static void clear_out(void) { out_len = 0; out[0] = 0; }
+
+/* the last line whose type is `type`, copied into `line`; 1 if found */
+static int last_of(const char *type, char *line, size_t cap)
+{
+    char want[64];
+    const char *p = out, *found = NULL;
+    snprintf(want, sizeof(want), "{\"type\":\"%s\"", type);
+    while ((p = strstr(p, want)) != NULL) { found = p; p++; }
+    if (!found) return 0;
+    {
+        const char *nl = strchr(found, '\n');
+        size_t n = nl ? (size_t)(nl - found) : strlen(found);
+        if (n >= cap) n = cap - 1;
+        memcpy(line, found, n);
+        line[n] = 0;
+    }
+    return 1;
+}
+static int count_of(const char *type)
+{
+    char want[64];
+    const char *p = out;
+    int n = 0;
+    snprintf(want, sizeof(want), "{\"type\":\"%s\"", type);
+    while ((p = strstr(p, want)) != NULL) { n++; p++; }
+    return n;
+}
+
+static fplb_fms make_fms(int api)
+{
+    fplb_fms f;
+    memset(&f, 0, sizeof(f));
+    f.api = api;
+    f.count = f_count;
+    f.entry = f_entry;
+    f.get_dest = f_get_dest;
+    f.set_dest = f_set_dest;
+    f.direct_to = f_direct;
+    f.load = f_load;
+    f.save = f_save;
+    return f;
+}
+
+int main(void)
+{
+    fplb_core c;
+    fplb_fms fms = make_fms(1);
+    fplb_sim_info info;
+    char line[8192];
+    long long v;
+    double t = 100.0;
+
+    memset(&sim, 0, sizeof(sim));
+    memset(&info, 0, sizeof(info));
+    info.xplane = 12400;
+    info.xplm = 420;
+    strcpy(info.aircraft, "Cirrus SR22.acf");
+    f_load(NULL, 0, "P KSBA\nP RZS\nP GVO\n", 18);
+    sim.loads = 0;
+
+    CHECK(fplb_core_init(&c, &fms, f_send, NULL, 4.0));
+
+    /* connect: hello, a plan snapshot, the active entries */
+    fplb_core_on_connect(&c, &info, t);
+    CHECK(last_of("hello", line, sizeof(line)));
+    CHECK_HAS(line, "\"proto\":1");
+    CHECK_HAS(line, "\"xplane\":12400");
+    CHECK_HAS(line, "\"aircraft\":\"Cirrus SR22.acf\"");
+    CHECK_HAS(line, "\"api\":true");
+    CHECK_HAS(line, "\"settle_ms\":4000");
+    CHECK(last_of("plan", line, sizeof(line)));
+    CHECK_HAS(line, "\"reason\":\"connect\"");
+    CHECK_HAS(line, "\"id\":\"RZS\"");
+    CHECK_HAS(line, "\"dest\":{\"primary\":1,\"approach\":0}");
+    CHECK(last_of("active", line, sizeof(line)));
+    CHECK_HAS(line, "\"dest\":[1,0,0,0]");
+    CHECK_HAS(line, "\"count\":[3,0,0,0]");
+
+    /* push: ack now, loaded now, read back only after the settle time */
+    clear_out();
+    fplb_core_on_line(&c, "{\"op\":\"push\",\"gen\":7,\"plan\":\"P KSBA\\nP RZS\\nP GVO\\nP AVOLS\\nP KSMX\\nA RW30\\n\"}", t);
+    CHECK(last_of("ack", line, sizeof(line)));
+    CHECK_HAS(line, "\"op\":\"push\",\"gen\":7");
+    CHECK(sim.loads == 1);
+    CHECK(sim.count[0] == 5 && sim.count[2] == 1);
+    fplb_core_tick(&c, t + 3.9);
+    CHECK(count_of("pushed") == 0);
+    /* a second push while the first settles is refused */
+    fplb_core_on_line(&c, "{\"op\":\"push\",\"gen\":8,\"plan\":\"P X\\n\"}", t + 3.9);
+    CHECK(last_of("error", line, sizeof(line)));
+    CHECK_HAS(line, "\"code\":\"busy\"");
+    CHECK(sim.loads == 1);
+    fplb_core_tick(&c, t + 4.0);
+    CHECK(last_of("pushed", line, sizeof(line)));
+    CHECK_HAS(line, "\"gen\":7");
+    CHECK_HAS(line, "\"id\":\"AVOLS\"");
+    CHECK_HAS(line, "\"approach\":[{\"type\":512,\"id\":\"RW30\"");
+    CHECK(json_get_int(line, "gen", &v) == 1 && v == 7);
+
+    /* the pushed plan is the new baseline: no edit is reported for it */
+    t += 4.0;
+    clear_out();
+    fplb_core_tick(&c, t + 1.1);
+    fplb_core_tick(&c, t + 2.2);
+    CHECK(count_of("plan") == 0);
+
+    /* a pilot edit: reported within a second, with the generation bumped */
+    strcat(sim.text[0], "P ELZUS\n");
+    strcpy(sim.ids[0][sim.count[0]++], "ELZUS");
+    fplb_core_tick(&c, t + 3.3);
+    CHECK(last_of("plan", line, sizeof(line)));
+    CHECK_HAS(line, "\"reason\":\"edit\"");
+    CHECK_HAS(line, "\"gen\":8");
+    CHECK_HAS(line, "ELZUS");
+    /* and only once */
+    clear_out();
+    fplb_core_tick(&c, t + 4.4);
+    CHECK(count_of("plan") == 0);
+
+    /* active entry: a change is reported on the next tick */
+    sim.dest[0] = 3;
+    fplb_core_tick(&c, t + 4.5);
+    CHECK(last_of("active", line, sizeof(line)));
+    CHECK_HAS(line, "\"dest\":[3,0,0,0]");
+
+    /* set_dest and direct_to, with the index checked */
+    clear_out();
+    fplb_core_on_line(&c, "{\"op\":\"direct_to\",\"plan\":\"primary\",\"index\":4}", t + 5);
+    CHECK(last_of("ack", line, sizeof(line)) && sim.dest[0] == 4);
+    fplb_core_on_line(&c, "{\"op\":\"set_dest\",\"plan\":\"approach\",\"index\":5}", t + 5);
+    CHECK(last_of("error", line, sizeof(line)));
+    CHECK_HAS(line, "\"code\":\"bad_index\"");
+    fplb_core_on_line(&c, "{\"op\":\"set_dest\",\"plan\":\"temporary\",\"index\":0}", t + 5);
+    CHECK(last_of("error", line, sizeof(line)));
+    CHECK_HAS(line, "\"code\":\"bad_message\"");
+
+    /* push then roll back: the plan and the active entry come back */
+    t += 10;
+    clear_out();
+    sim.dest[0] = 2;
+    fplb_core_on_line(&c, "{\"op\":\"push\",\"gen\":9,\"plan\":\"P KSBA\\nP NOPE\\n\"}", t);
+    fplb_core_tick(&c, t + 4.0);
+    CHECK(last_of("pushed", line, sizeof(line)));
+    CHECK(sim.count[0] == 2);
+    fplb_core_on_line(&c, "{\"op\":\"rollback\",\"gen\":9}", t + 5);
+    CHECK(last_of("ack", line, sizeof(line)));
+    CHECK_HAS(line, "\"op\":\"rollback\"");
+    fplb_core_tick(&c, t + 9.0);
+    CHECK(last_of("rolled_back", line, sizeof(line)));
+    CHECK_HAS(line, "\"gen\":9");
+    CHECK_HAS(line, "ELZUS");
+    CHECK(sim.count[0] == 6);
+    CHECK(sim.dest[0] == 2);
+    /* the rollback is not mistaken for a pilot edit */
+    clear_out();
+    fplb_core_tick(&c, t + 10.5);
+    CHECK(count_of("plan") == 0);
+
+    /* get, hello and garbage */
+    clear_out();
+    fplb_core_on_line(&c, "{\"op\":\"get\"}", t + 11);
+    CHECK(last_of("plan", line, sizeof(line)));
+    CHECK_HAS(line, "\"reason\":\"request\"");
+    fplb_core_on_line(&c, "{\"op\":\"hello\"}", t + 11);
+    CHECK(last_of("hello", line, sizeof(line)));
+    CHECK_HAS(line, "Cirrus SR22.acf");
+    fplb_core_on_line(&c, "garbage", t + 11);
+    CHECK(last_of("error", line, sizeof(line)));
+    CHECK_HAS(line, "\"code\":\"bad_message\"");
+    fplb_core_on_line(&c, "{\"op\":\"fly\"}", t + 11);
+    CHECK(last_of("error", line, sizeof(line)));
+    CHECK_HAS(line, "\"code\":\"unknown_op\"");
+    fplb_core_on_line(&c, "{\"op\":\"push\",\"plan\":\"P A\\n\"}", t + 11);
+    CHECK(last_of("error", line, sizeof(line)));
+    CHECK_HAS(line, "push needs an integer gen");
+
+    /* heartbeat once a second, only while connected */
+    clear_out();
+    fplb_core_tick(&c, t + 13);
+    CHECK(count_of("hb") == 1);
+    fplb_core_on_disconnect(&c);
+    clear_out();
+    fplb_core_tick(&c, t + 15);
+    CHECK(out_len == 0);
+    fplb_core_free(&c);
+
+    /* an X-Plane without the 4.1 API: hello says so, requests are refused */
+    {
+        fplb_fms none = make_fms(0);
+        CHECK(fplb_core_init(&c, &none, f_send, NULL, 4.0));
+        clear_out();
+        fplb_core_on_connect(&c, &info, 0);
+        CHECK(last_of("hello", line, sizeof(line)));
+        CHECK_HAS(line, "\"api\":false");
+        CHECK(count_of("plan") == 0);
+        fplb_core_on_line(&c, "{\"op\":\"push\",\"gen\":1,\"plan\":\"P A\\n\"}", 1);
+        CHECK(last_of("error", line, sizeof(line)));
+        CHECK_HAS(line, "\"code\":\"no_api\"");
+        fplb_core_free(&c);
+    }
+
+    CHECK_DONE("test_core");
+}
