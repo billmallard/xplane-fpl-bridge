@@ -20,6 +20,7 @@ backlog item FPLX3 ([fix-gateway#279](https://github.com/billmallard/fix-gateway
 
 - Install: [docs/INSTALL.md](docs/INSTALL.md)
 - Wire protocol: [docs/PROTOCOL.md](docs/PROTOCOL.md)
+- Bench check on the G1000: [docs/BENCH.md](docs/BENCH.md)
 
 ## Build
 
