@@ -14,8 +14,9 @@ roll back) is made in fix-gateway's `xplane` plugin, in Python, where it can be
 tested without the sim.
 
 **Status: 0.1, in development.** The plugin and its protocol are built and
-unit-tested; fix-gateway's side (FPLX4) is not written yet, and the bench
-checks on the G1000 have not been flown. Design: AeroCommons brief FPLX1;
+unit-tested, and the G1000 bench check passed on X-Plane 12.4.4
+([bench/2026-12-01-fplx3-g1000.md](bench/2026-12-01-fplx3-g1000.md)). fix-gateway's
+side (FPLX4) is not written yet. Design: AeroCommons brief FPLX1;
 backlog item FPLX3 ([fix-gateway#279](https://github.com/billmallard/fix-gateway/issues/279)).
 
 - Install: [docs/INSTALL.md](docs/INSTALL.md)

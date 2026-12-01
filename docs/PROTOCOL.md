@@ -111,8 +111,11 @@ push or rollback just produced: that becomes the new baseline when it settles.
 
 ## Open until FPLX2 measures them
 
-- Whether the saved text round-trips procedures exactly, and whether anything
-  in it changes on its own (which would read as a pilot edit).
+- Whether the saved text round-trips procedures exactly. It does **not**
+  round-trip the text: X-Plane rewrites the cycle, airport coordinates and
+  elevations, and spacing on save (bench, 2026-12-01), so compare plans by
+  content, never by raw text. On the G1000 the saved text did not change on its
+  own while idle (no spurious edits in two minutes).
 - How a GNS 430/530 pair, device 1, and a default FMS answer.
 - What loading an empty plan does (a rollback to "no plan" loads empty text).
 - Which of the primary and approach plans is the one being flown: the API has
