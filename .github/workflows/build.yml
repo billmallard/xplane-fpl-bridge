@@ -44,7 +44,9 @@ jobs:
           ls -l "$f"
           case "${{ runner.os }}" in
             Linux)  nm -D --defined-only "$f" | grep -c ' XPlugin' | grep -qx 5 ;;
-            macOS)  nm -gU "$f" | grep -c ' _XPlugin' | grep -qx 10 && lipo -info "$f" ;;
+            macOS)
+              lipo -info "$f"
+              for a in arm64 x86_64; do nm -gU -arch $a "$f" | grep -c ' _XPlugin' | grep -qx 5; done ;;
             Windows) echo "exports checked by the link: PLUGIN_API is dllexport" ;;
           esac
       - uses: actions/upload-artifact@v4
