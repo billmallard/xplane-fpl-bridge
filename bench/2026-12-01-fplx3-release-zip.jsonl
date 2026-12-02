@@ -1,0 +1,32 @@
+{"t": 1796170028.608, "dir": "in", "line": "{\"type\":\"hello\",\"proto\":1,\"plugin\":\"0.1.0\",\"xplane\":12441,\"xplm\":440,\"aircraft\":\"Cirrus SR22.acf\",\"api\":true,\"device0\":{\"save_len\":37,\"count\":[0,0,0,0]},\"settle_ms\":4000}"}
+{"t": 1796170028.608, "dir": "in", "line": "{\"type\":\"plan\",\"gen\":0,\"reason\":\"connect\",\"device\":0,\"plan\":\"I\\n1100 Version\\nCYCLE 2611 \\nNUMENR 0 \\n\",\"entries\":{\"primary\":[],\"approach\":[]},\"dest\":{\"primary\":0,\"approach\":0}}"}
+{"t": 1796170028.608, "dir": "in", "line": "{\"type\":\"active\",\"dest\":[0,0,0,0],\"count\":[0,0,0,0]}"}
+{"t": 1796170029.678, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":1}"}
+{"t": 1796170030.753, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":2}"}
+{"t": 1796170031.37, "dir": "out", "line": "{\"op\": \"push\", \"gen\": 1, \"plan\": \"I\\n1100 Version\\nCYCLE 2406\\nADEP KSBA\\nADES KSMX\\nDESRWY RW30\\nAPP R30\\nAPPTRANS GVO\\nNUMENR 2\\n1 KSBA ADEP 0.000000 34.427500 -119.854642\\n1 KSMX ADES 0.000000 34.892619 -120.445619\\n\"}"}
+{"t": 1796170031.416, "dir": "in", "line": "{\"type\":\"ack\",\"op\":\"push\",\"gen\":1}"}
+{"t": 1796170031.416, "dir": "in", "line": "{\"type\":\"active\",\"dest\":[0,0,0,0],\"count\":[2,0,10,0]}"}
+{"t": 1796170031.844, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":3}"}
+{"t": 1796170032.935, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":4}"}
+{"t": 1796170033.999, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":5}"}
+{"t": 1796170035.065, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":6}"}
+{"t": 1796170035.501, "dir": "in", "line": "{\"type\":\"pushed\",\"gen\":1,\"device\":0,\"plan\":\"I\\n1100 Version\\nCYCLE 2611 \\nADEP KSBA \\nADES KSMX \\nDESRWY RW30 \\nAPP R30 \\nAPPTRANS GVO \\nNUMENR 2 \\n1 KSBA ADEP 13.000000 34.426193 -119.841499 \\n1 KSMX ADES 261.000000 34.899933 -120.458076 \\n\",\"entries\":{\"primary\":[{\"type\":1,\"id\":\"KSBA\",\"alt\":13,\"lat\":34.426193,\"lon\":-119.841499},{\"type\":1,\"id\":\"KSMX\",\"alt\":261,\"lat\":34.899933,\"lon\":-120.458076}],\"approach\":[{\"type\":4,\"id\":\"GVO\",\"alt\":0,\"lat\":34.531319,\"lon\":-120.091087},{\"type\":512,\"id\":\"NIRLE\",\"alt\":0,\"lat\":34.624317,\"lon\":-120.206848},{\"type\":512,\"id\":\"ELZUS\",\"alt\":0,\"lat\":34.721237,\"lon\":-120.327835},{\"type\":512,\"id\":\"PAMJI\",\"alt\":0,\"lat\":34.780071,\"lon\":-120.368210},{\"type\":512,\"id\":\"CIMSO\",\"alt\":0,\"lat\":34.820007,\"lon\":-120.395653},{\"type\":512,\"id\":\"ANIBY\",\"alt\":0,\"lat\":34.835983,\"lon\":-120.406631},{\"type\":2048,\"id\":\"RW30\",\"alt\":311,\"lat\":34.892620,\"lon\":-120.445618},{\"type\":512,\"id\":\"HANNU\",\"alt\":0,\"lat\":34.965214,\"lon\":-120.495621},{\"type\":512,\"id\":\"WINCH\",\"alt\":0,\"lat\":35.073479,\"lon\":-120.662804},{\"type\":512,\"id\":\"WINCH\",\"alt\":0,\"lat\":35.073479,\"lon\":-120.662804}]},\"dest\":{\"primary\":0,\"approach\":0}}"}
+{"t": 1796170036.148, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":7}"}
+{"t": 1796170037.195, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":8}"}
+{"t": 1796170038.269, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":9}"}
+{"t": 1796170043.671, "dir": "in", "line": "{\"type\":\"hello\",\"proto\":1,\"plugin\":\"0.1.0\",\"xplane\":12441,\"xplm\":440,\"aircraft\":\"Cirrus SR22.acf\",\"api\":true,\"device0\":{\"save_len\":186,\"count\":[2,0,10,0]},\"settle_ms\":4000}"}
+{"t": 1796170043.671, "dir": "in", "line": "{\"type\":\"plan\",\"gen\":1,\"reason\":\"connect\",\"device\":0,\"plan\":\"I\\n1100 Version\\nCYCLE 2611 \\nADEP KSBA \\nADES KSMX \\nDESRWY RW30 \\nAPP R30 \\nAPPTRANS GVO \\nNUMENR 2 \\n1 KSBA ADEP 13.000000 34.426193 -119.841499 \\n1 KSMX ADES 261.000000 34.899933 -120.458076 \\n\",\"entries\":{\"primary\":[{\"type\":1,\"id\":\"KSBA\",\"alt\":13,\"lat\":34.426193,\"lon\":-119.841499},{\"type\":1,\"id\":\"KSMX\",\"alt\":261,\"lat\":34.899933,\"lon\":-120.458076}],\"approach\":[{\"type\":4,\"id\":\"GVO\",\"alt\":0,\"lat\":34.531319,\"lon\":-120.091087},{\"type\":512,\"id\":\"NIRLE\",\"alt\":0,\"lat\":34.624317,\"lon\":-120.206848},{\"type\":512,\"id\":\"ELZUS\",\"alt\":0,\"lat\":34.721237,\"lon\":-120.327835},{\"type\":512,\"id\":\"PAMJI\",\"alt\":0,\"lat\":34.780071,\"lon\":-120.368210},{\"type\":512,\"id\":\"CIMSO\",\"alt\":0,\"lat\":34.820007,\"lon\":-120.395653},{\"type\":512,\"id\":\"ANIBY\",\"alt\":0,\"lat\":34.835983,\"lon\":-120.406631},{\"type\":2048,\"id\":\"RW30\",\"alt\":311,\"lat\":34.892620,\"lon\":-120.445618},{\"type\":512,\"id\":\"HANNU\",\"alt\":0,\"lat\":34.965214,\"lon\":-120.495621},{\"type\":512,\"id\":\"WINCH\",\"alt\":0,\"lat\":35.073479,\"lon\":-120.662804},{\"type\":512,\"id\":\"WINCH\",\"alt\":0,\"lat\":35.073479,\"lon\":-120.662804}]},\"dest\":{\"primary\":0,\"approach\":0}}"}
+{"t": 1796170043.671, "dir": "in", "line": "{\"type\":\"active\",\"dest\":[0,0,0,0],\"count\":[2,0,10,0]}"}
+{"t": 1796170044.738, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":10}"}
+{"t": 1796170045.812, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":11}"}
+{"t": 1796170046.428, "dir": "out", "line": "{\"op\": \"rollback\", \"gen\": 1}"}
+{"t": 1796170046.455, "dir": "in", "line": "{\"type\":\"ack\",\"op\":\"rollback\",\"gen\":1}"}
+{"t": 1796170046.455, "dir": "in", "line": "{\"type\":\"active\",\"dest\":[0,0,0,0],\"count\":[0,0,0,0]}"}
+{"t": 1796170046.869, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":12}"}
+{"t": 1796170047.931, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":13}"}
+{"t": 1796170048.994, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":14}"}
+{"t": 1796170050.064, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":15}"}
+{"t": 1796170050.487, "dir": "in", "line": "{\"type\":\"rolled_back\",\"gen\":1,\"device\":0,\"plan\":\"I\\n1100 Version\\nCYCLE 2611 \\nNUMENR 0 \\n\",\"entries\":{\"primary\":[],\"approach\":[]},\"dest\":{\"primary\":0,\"approach\":0}}"}
+{"t": 1796170051.131, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":16}"}
+{"t": 1796170052.132, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":17}"}
+{"t": 1796170053.205, "dir": "in", "line": "{\"type\":\"hb\",\"seq\":18}"}
