@@ -18,7 +18,7 @@
 #include <stddef.h>
 
 #define FPLB_PROTO 1
-#define FPLB_VERSION "0.1.0"
+#define FPLB_VERSION "0.1.1"
 /* Largest .fms text pushed or saved. X-Plane plans are a few KB. */
 #define FPLB_PLAN_MAX (64 * 1024)
 

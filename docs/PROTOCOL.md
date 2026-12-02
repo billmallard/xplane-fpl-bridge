@@ -105,7 +105,12 @@ seconds is lost.
 ## Edit detection
 
 Once a second, while no push or rollback is settling, the plugin hashes the
-pilot-side unit's saved plan text and its primary and approach entry lists.
+pilot-side unit's saved plan text (less the altitude column of each entry line)
+and the type and ident of each primary and approach entry. Coordinates and
+altitudes are left out: in flight the navigator rewrites them by itself (the
+departure airport's altitude at takeoff, conditional legs such as `(413)` every
+second), which plugin 0.1.0 reported as an edit a second (FPLX2 bench flight,
+2026-12-01).
 A hash that differs from the last one is a pilot edit, unless it is the plan a
 push or rollback just produced: that becomes the new baseline when it settles.
 

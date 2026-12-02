@@ -127,26 +127,60 @@ static unsigned long long fnv(unsigned long long h, const void *p, size_t n)
     return h;
 }
 
-/* Hash of the pilot-side plan: its saved text and both entry lists. The
- * navaid reference fills in asynchronously, so it is left out. */
+/* Hash the saved text with the altitude column of each entry line left out.
+ * An entry line is "<type> <ident> <via> <alt> <lat> <lon>"; header lines
+ * (I, 1100 Version, CYCLE, ADEP, SID, ...) are hashed whole. The navigator
+ * rewrites an entry's altitude by itself (the departure airport's became the
+ * takeoff altitude on the bench), so the column is not evidence of an edit. */
+static unsigned long long hash_text(unsigned long long h, const char *s)
+{
+    while (*s) {
+        const char *eol = strchr(s, '\n');
+        size_t n = eol ? (size_t)(eol - s) : strlen(s);
+        const char *p = s, *e = s + n;
+        int field = 0, entry = (*s >= '0' && *s <= '9');
+        while (p < e) {
+            const char *q;
+            while (p < e && (*p == ' ' || *p == '\t' || *p == '\r')) p++;
+            q = p;
+            while (q < e && *q != ' ' && *q != '\t' && *q != '\r') q++;
+            if (q > p && !(entry && field == 3)) {
+                h = fnv(h, p, (size_t)(q - p));
+                h = fnv(h, " ", 1);
+            }
+            if (q > p) field++;
+            p = q;
+        }
+        h = fnv(h, "\n", 1);
+        s = eol ? eol + 1 : e;
+    }
+    return h;
+}
+
+/* Hash of what a pilot edit changes on the pilot-side unit: the saved plan text
+ * (less entry altitudes) and the type and ident of every primary and approach
+ * entry. Coordinates and altitudes are left out. The navigator recomputes them
+ * for conditional legs ("(413)", "(INTC)") every second while it flies them,
+ * which the 2026-12-01 bench flight reported as an edit a second. The navaid
+ * reference fills in asynchronously, so it is left out too. */
 static unsigned long long plan_hash(fplb_core *c)
 {
     unsigned long long h = 14695981039346656037ULL;
     int k;
-    long len = save_plan(c, 0);
-    h = fnv(h, c->scratch, len < 0 ? strlen(c->scratch) : (size_t)len);
+    save_plan(c, 0);
+    h = hash_text(h, c->scratch);
     for (k = 0; k < 2; k++) {
         int fpl = k ? FPLB_FPL_APPROACH : FPLB_FPL_PRIMARY;
         int i, n = c->fms.count(c->fms.ctx, fpl);
         h = fnv(h, &n, sizeof(n));
         for (i = 0; i < n; i++) {
             fplb_entry e;
-            char row[400];
+            char row[300];
             int rl;
             memset(&e, 0, sizeof(e));
             c->fms.entry(c->fms.ctx, fpl, i, &e);
             e.id[sizeof(e.id) - 1] = 0;
-            rl = snprintf(row, sizeof(row), "%d|%s|%d|%.6f|%.6f;", e.type, e.id, e.alt, e.lat, e.lon);
+            rl = snprintf(row, sizeof(row), "%d|%s;", e.type, e.id);
             h = fnv(h, row, rl > 0 ? (size_t)rl : 0);
         }
     }

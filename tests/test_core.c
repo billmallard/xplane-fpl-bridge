@@ -23,6 +23,9 @@ typedef struct {
 } fake_sim;
 
 static fake_sim sim;
+/* what the navigator recomputes by itself while flying: coordinates and altitudes */
+static float jitter_deg;
+static int jitter_alt;
 
 static int f_count(void *ctx, int fpl) { (void)ctx; return sim.count[fpl]; }
 static void f_entry(void *ctx, int fpl, int i, fplb_entry *e)
@@ -30,8 +33,8 @@ static void f_entry(void *ctx, int fpl, int i, fplb_entry *e)
     (void)ctx;
     e->type = 512; /* xplm_Nav_Fix */
     strcpy(e->id, sim.ids[fpl][i]);
-    e->alt = 3000;
-    e->lat = 34.5f + (float)i;
+    e->alt = 3000 + jitter_alt;
+    e->lat = 34.5f + (float)i + jitter_deg;
     e->lon = -120.0f;
 }
 static int f_get_dest(void *ctx, int fpl) { (void)ctx; return sim.dest[fpl]; }
@@ -196,6 +199,37 @@ int main(void)
     clear_out();
     fplb_core_tick(&c, t + 4.4);
     CHECK(count_of("plan") == 0);
+
+    /* the navigator recomputing legs is not a pilot edit (bench flight
+     * 2026-12-01: conditional legs moved every second, and the departure
+     * airport's altitude in the saved text changed at takeoff) */
+    clear_out();
+    jitter_deg = 0.0123f;
+    jitter_alt = 189;
+    fplb_core_tick(&c, t + 4.41);
+    {
+        char *p = strstr(sim.text[0], "P KSBA");
+        CHECK(p != NULL);
+        /* an entry-shaped line whose altitude column changes */
+        strcat(sim.text[0], "1 KSMX ADES 13.000000 34.9 -120.4\n");
+    }
+    fplb_core_tick(&c, t + 5.6);
+    CHECK(count_of("plan") == 1); /* the added line is a real change */
+    clear_out();
+    {
+        char *p = strstr(sim.text[0], "ADES 13.000000");
+        CHECK(p != NULL);
+        if (p) memcpy(p, "ADES 20.000000", 14);
+    }
+    jitter_deg = 0.0456f;
+    jitter_alt = 412;
+    fplb_core_tick(&c, t + 6.7);
+    CHECK(count_of("plan") == 0); /* only the altitude column and coordinates moved */
+    jitter_deg = 0.0f;
+    jitter_alt = 0;
+    fplb_core_tick(&c, t + 7.8);
+    CHECK(count_of("plan") == 0);
+    t += 4.0; /* keep the later timings past these ticks */
 
     /* active entry: a change is reported on the next tick */
     sim.dest[0] = 3;

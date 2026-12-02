@@ -7,9 +7,9 @@ to a JSON-lines log, which is the evidence for FPLX3's bench check.
     python tools/fplb_client.py [--host 127.0.0.1] [--port 49820] [--log bench.jsonl]
 
 Commands at the prompt:
-    push FILE.fms     push a plan (gen auto-increments)
+    push FILE.fms [device]  push a plan (gen auto-increments; device 0 pilot, 1 copilot)
     rollback          roll back the latest push
-    get               ask for a snapshot
+    get [device]      ask for a snapshot
     hello             ask for hello again
     dest N [approach] set the active entry of the primary (or approach) plan
     direct N [approach]
@@ -108,16 +108,22 @@ def main():
             if cmd == "quit":
                 break
             if cmd == "push":
+                bits = arg.rsplit(maxsplit=1)
+                device = 0
+                if len(bits) == 2 and bits[1] in ("0", "1"):
+                    arg, device = bits[0], int(bits[1])
                 with open(arg, encoding="utf-8") as f:
                     text = f.read()
                 with lock:
                     state["gen"] += 1
                     gen = state["gen"]
-                send(sock, fp, {"op": "push", "gen": gen, "plan": text})
+                send(sock, fp, {"op": "push", "gen": gen, "plan": text, "device": device})
             elif cmd == "rollback":
                 send(sock, fp, {"op": "rollback", "gen": state["gen"]})
-            elif cmd in ("get", "hello"):
-                send(sock, fp, {"op": cmd})
+            elif cmd == "get":
+                send(sock, fp, {"op": "get", "device": int(arg or 0)})
+            elif cmd == "hello":
+                send(sock, fp, {"op": "hello"})
             elif cmd in ("dest", "direct"):
                 bits = arg.split()
                 plan = bits[1] if len(bits) > 1 else "primary"
