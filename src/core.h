@@ -18,7 +18,7 @@
 #include <stddef.h>
 
 #define FPLB_PROTO 1
-#define FPLB_VERSION "0.1.1"
+#define FPLB_VERSION "0.2.0"
 /* Largest .fms text pushed or saved. X-Plane plans are a few KB. */
 #define FPLB_PLAN_MAX (64 * 1024)
 
@@ -47,6 +47,16 @@ typedef struct {
      * terminating NUL; 0 if the device has no plan. */
     unsigned (*save)(void *ctx, int device, char *buf, unsigned cap);
 } fplb_fms;
+
+/* X-Plane's sim/operation/override/override_gps, which fix-gateway sets while
+ * its engine steers X-Plane's autopilot (XPSTEER1). The core only ever clears
+ * it (XPSTEER2): see fplb_core_set_gps. */
+typedef struct {
+    void *ctx;
+    int (*get)(void *ctx);
+    /* write 0; `why` is for the log */
+    void (*clear)(void *ctx, const char *why);
+} fplb_gps;
 
 typedef struct {
     int xplane;  /* e.g. 12400 */
@@ -90,6 +100,11 @@ typedef struct {
     double next_hb;
     long long hb_seq;
 
+    fplb_gps gps;       /* gps.clear NULL: no watchdog */
+    double watchdog_s;
+    double last_rx;     /* the latest line from fix-gateway */
+    int gw_steers;      /* fix-gateway's latest hb said it steers */
+
     char *scratch; /* FPLB_PLAN_MAX + 1 */
 } fplb_core;
 
@@ -98,6 +113,12 @@ typedef struct {
 int fplb_core_init(fplb_core *c, const fplb_fms *fms, fplb_send_fn send, void *send_ctx,
                    double settle_s);
 void fplb_core_free(fplb_core *c);
+/* The override_gps watchdog (XPSTEER2). Once fix-gateway's heartbeat says it
+ * steers, the flag is cleared if the link then drops or carries no line for
+ * watchdog_s, so X-Plane's autopilot stops flying a frozen needle when the
+ * gateway dies. The core never sets the flag, and leaves it alone unless the
+ * gateway said it steers. */
+void fplb_core_set_gps(fplb_core *c, const fplb_gps *gps, double watchdog_s);
 
 void fplb_core_on_connect(fplb_core *c, const fplb_sim_info *info, double now);
 void fplb_core_on_disconnect(fplb_core *c);

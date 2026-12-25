@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "XPLMDataAccess.h"
 #include "XPLMDefs.h"
 #include "XPLMNavigation.h"
 #include "XPLMPlanes.h"
@@ -38,6 +39,8 @@
 #define DEFAULT_BIND "127.0.0.1"
 #define DEFAULT_PORT 49820
 #define DEFAULT_SETTLE_MS 4000
+/* fix-gateway's heartbeat is once a second (XPSTEER2) */
+#define DEFAULT_WATCHDOG_MS 2000
 
 /* ---- XPLM410 flight plan API, resolved at start ------------------------ */
 
@@ -91,6 +94,22 @@ static unsigned x_save(void *ctx, int device, char *buf, unsigned cap)
     return p_save ? p_save(device, buf, cap) : 0;
 }
 
+/* ---- override_gps, cleared when the gateway that steered is gone -------- */
+
+static XPLMDataRef override_gps;
+
+static int x_gps_get(void *ctx) { (void)ctx; return override_gps ? XPLMGetDatai(override_gps) : 0; }
+
+static void logf_(const char *fmt, const char *a, int b);
+
+static void x_gps_clear(void *ctx, const char *why)
+{
+    (void)ctx;
+    if (!override_gps) return;
+    XPLMSetDatai(override_gps, 0);
+    logf_("override_gps cleared: %s; X-Plane's navigator has the needle again", why, 0);
+}
+
 /* ---- state ------------------------------------------------------------- */
 
 static fplb_core core;
@@ -99,6 +118,7 @@ static fplb_net *net = NULL;
 static char cfg_bind[64] = DEFAULT_BIND;
 static int cfg_port = DEFAULT_PORT;
 static int cfg_settle_ms = DEFAULT_SETTLE_MS;
+static int cfg_watchdog_ms = DEFAULT_WATCHDOG_MS;
 static double next_bind_try = 0.0;
 static int bind_failed_logged = 0;
 
@@ -159,10 +179,12 @@ static void read_config(void)
         if (strcmp(k, "bind") == 0 && *v) snprintf(cfg_bind, sizeof(cfg_bind), "%s", v);
         else if (strcmp(k, "port") == 0) cfg_port = atoi(v);
         else if (strcmp(k, "settle_ms") == 0) cfg_settle_ms = atoi(v);
+        else if (strcmp(k, "watchdog_ms") == 0) cfg_watchdog_ms = atoi(v);
     }
     fclose(f);
     if (cfg_port <= 0 || cfg_port > 65535) cfg_port = DEFAULT_PORT;
     if (cfg_settle_ms < 0 || cfg_settle_ms > 60000) cfg_settle_ms = DEFAULT_SETTLE_MS;
+    if (cfg_watchdog_ms < 500 || cfg_watchdog_ms > 60000) cfg_watchdog_ms = DEFAULT_WATCHDOG_MS;
 }
 
 /* ---- callbacks --------------------------------------------------------- */
@@ -235,7 +257,8 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
     fplb_fms fms;
     strcpy(outName, "xplane-fpl-bridge");
     strcpy(outSig, "org.aerocommons.xplane-fpl-bridge");
-    strcpy(outDesc, "Flight plan crossfill with fix-gateway: load, save, read back, edits, active entry.");
+    strcpy(outDesc, "Flight plan crossfill with fix-gateway: load, save, read back, edits, active entry; "
+                    "clears override_gps if a steering fix-gateway goes silent.");
     XPLMEnableFeature("XPLM_USE_NATIVE_PATHS", 1);
 
     memset(&fms, 0, sizeof(fms));
@@ -256,6 +279,16 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
     if (!core_ok) {
         XPLMDebugString("xplane-fpl-bridge: out of memory at start\n");
         return 0;
+    }
+    override_gps = XPLMFindDataRef("sim/operation/override/override_gps");
+    if (override_gps) {
+        fplb_gps gps;
+        gps.ctx = NULL;
+        gps.get = x_gps_get;
+        gps.clear = x_gps_clear;
+        fplb_core_set_gps(&core, &gps, cfg_watchdog_ms / 1000.0);
+    } else {
+        XPLMDebugString("xplane-fpl-bridge: no override_gps dataref; the steering watchdog is off\n");
     }
     logf_("version %s, protocol %d", FPLB_VERSION, FPLB_PROTO);
     return 1;

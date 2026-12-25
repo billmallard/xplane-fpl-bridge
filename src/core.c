@@ -298,14 +298,36 @@ static void send_hello(fplb_core *c)
         jb_raw(&b, "]}");
     }
     jb_key(&b, "settle_ms", 0); jb_int(&b, (long long)(c->settle_s * 1000.0 + 0.5));
+    if (c->gps.clear) {
+        /* fix-gateway sends its heartbeat only to a plugin that watches it */
+        jb_key(&b, "watchdog_ms", 0); jb_int(&b, (long long)(c->watchdog_s * 1000.0 + 0.5));
+    }
     jb_raw(&b, "}");
     emit(c, &b);
     jb_free(&b);
 }
 
+void fplb_core_set_gps(fplb_core *c, const fplb_gps *gps, double watchdog_s)
+{
+    c->gps = *gps;
+    c->watchdog_s = watchdog_s;
+}
+
+/* The gateway that steered is gone: give X-Plane's navigator its needle back.
+ * Once per loss; the next hb that says it steers arms it again. */
+static void release_gps(fplb_core *c, const char *why)
+{
+    if (!c->gw_steers) return;
+    c->gw_steers = 0;
+    if (!c->gps.clear) return;
+    if (c->gps.get && !c->gps.get(c->gps.ctx)) return; /* the gateway cleared it itself */
+    c->gps.clear(c->gps.ctx, why);
+}
+
 void fplb_core_on_connect(fplb_core *c, const fplb_sim_info *info, double now)
 {
     c->connected = 1;
+    c->last_rx = now;
     if (info) c->info = *info;
     c->info.aircraft[sizeof(c->info.aircraft) - 1] = 0;
     c->next_hb = now + HB_PERIOD_S;
@@ -319,7 +341,11 @@ void fplb_core_on_connect(fplb_core *c, const fplb_sim_info *info, double now)
     check_active(c, 1);
 }
 
-void fplb_core_on_disconnect(fplb_core *c) { c->connected = 0; }
+void fplb_core_on_disconnect(fplb_core *c)
+{
+    c->connected = 0;
+    release_gps(c, "fix-gateway disconnected");
+}
 
 /* ---- requests --------------------------------------------------------- */
 
@@ -421,13 +447,21 @@ void fplb_core_on_line(fplb_core *c, const char *line, double now)
 {
     char op[32];
     long long gen = 0;
-    int has_gen, r = json_get_str(line, "op", op, sizeof(op), NULL);
+    int has_gen, r;
+    c->last_rx = now;
+    r = json_get_str(line, "op", op, sizeof(op), NULL);
     if (r <= 0) { send_error(c, NULL, 0, 0, "bad_message", "not a JSON object with a string op"); return; }
     r = json_get_int(line, "gen", &gen);
     if (r < 0) { send_error(c, op, 0, 0, "bad_message", "gen must be an integer"); return; }
     has_gen = r == 1;
 
     if (strcmp(op, "hello") == 0) { send_hello(c); return; }
+    if (strcmp(op, "hb") == 0) {
+        /* no reply: the plugin sends its own heartbeat */
+        long long steer = 0;
+        c->gw_steers = json_get_int(line, "steer", &steer) == 1 && steer != 0;
+        return;
+    }
     if (!c->fms.api) {
         send_error(c, op, gen, has_gen, "no_api", "this X-Plane has no flight plan API (12.1 or later needed)");
         return;
@@ -465,6 +499,11 @@ static void finish_pending(fplb_core *c, double now)
 
 void fplb_core_tick(fplb_core *c, double now)
 {
+    if (c->connected && c->gw_steers && now - c->last_rx > c->watchdog_s) {
+        char why[64];
+        snprintf(why, sizeof(why), "no line from fix-gateway for %.1f s", now - c->last_rx);
+        release_gps(c, why);
+    }
     if (c->fms.api) {
         if (c->pending != FPLB_IDLE) {
             if (now >= c->pending_due) finish_pending(c, now);

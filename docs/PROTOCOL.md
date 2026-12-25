@@ -41,6 +41,7 @@ used). Requests name a plan as `"plan": "primary" | "approach"` plus
 | `rollback` | `gen`? | Reloads the rollback copy (the plan before the latest push), then restores each plan's active entry | `ack` now; `rolled_back` after the settle time |
 | `set_dest` | `plan`, `index`, `device`? | Fly toward entry `index`, on the leg from `index - 1` | `ack` |
 | `direct_to` | `plan`, `index`, `device`? | Fly direct from present position to entry `index` | `ack` |
+| `hb` | `steer` (0 or 1) | Arms or disarms the steering watchdog (below) | none |
 
 A push or rollback that is still settling refuses another (`busy`).
 
@@ -53,7 +54,7 @@ Every message has a `type`.
 ```json
 {"type":"hello","proto":1,"plugin":"0.1.0","xplane":12400,"xplm":420,
  "aircraft":"Cirrus SR22.acf","api":true,
- "device0":{"save_len":812,"count":[6,0,9,0]},"settle_ms":4000}
+ "device0":{"save_len":812,"count":[6,0,9,0]},"settle_ms":4000,"watchdog_ms":2000}
 ```
 
 - `api: false` means this X-Plane has no flight plan API (before 12.1). Every
@@ -99,8 +100,36 @@ connect:
 Codes: `bad_message`, `unknown_op`, `busy`, `no_api`, `bad_index`,
 `no_rollback`, `too_big`.
 
+- `watchdog_ms` (plugin 0.2.0 and later) says the plugin watches fix-gateway's
+  heartbeat; fix-gateway sends `hb` only to a plugin that says so, since an
+  older one answers it `unknown_op`.
+
 **`hb`**: `{"type":"hb","seq":42}` once a second. A link with no line for a few
 seconds is lost.
+
+## The steering watchdog (XPSTEER2)
+
+While its flight plan engine steers X-Plane's autopilot, fix-gateway sets
+`sim/operation/override/override_gps` and writes the GPS course and deviation
+over UDP (fix-gateway XPSTEER1). The flag lives in X-Plane: if fix-gateway
+died with it set, the autopilot in NAV would fly the last needle written, a
+frozen course and deviation, and nothing outside X-Plane could clear it.
+
+So fix-gateway sends `{"op":"hb","steer":1}` once a second while it steers,
+and at once when that changes (`steer` 0 when it does not). The plugin clears
+the flag (writes 0) and logs it when the latest `hb` said `steer` 1 and then
+
+- the link drops, or
+- no line at all has come from fix-gateway for `watchdog_ms` (`config.txt`,
+  default 2000).
+
+Once per loss: the next `hb` with `steer` 1 arms it again. The plugin never
+sets the flag, and never touches it unless fix-gateway said it steers, so a
+flag another add-on owns is left alone. A flag that already reads 0 is not
+written.
+
+Not covered: with crossfill off in fix-gateway (`XFILL` 0) there is no link
+and no heartbeat, and a dead gateway still leaves the flag set.
 
 ## Edit detection
 

@@ -13,3 +13,8 @@ port = 49820
 # Milliseconds to wait after loading a plan before reading it back, so
 # X-Plane can finish looking up navaids.
 settle_ms = 4000
+
+# Milliseconds with no line from fix-gateway before the plugin clears
+# override_gps, which fix-gateway sets while it steers X-Plane's autopilot.
+# fix-gateway sends a heartbeat once a second. 500 to 60000.
+watchdog_ms = 2000
