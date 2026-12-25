@@ -109,6 +109,19 @@ static int count_of(const char *type)
     return n;
 }
 
+/* X-Plane's override_gps, as fix-gateway's UDP writes leave it */
+static int gps_flag;
+static int gps_clears;
+static char gps_why[128];
+static int g_get(void *ctx) { (void)ctx; return gps_flag; }
+static void g_clear(void *ctx, const char *why)
+{
+    (void)ctx;
+    gps_flag = 0;
+    gps_clears++;
+    snprintf(gps_why, sizeof(gps_why), "%s", why);
+}
+
 static fplb_fms make_fms(int api)
 {
     fplb_fms f;
@@ -312,6 +325,94 @@ int main(void)
         CHECK_HAS(line, "\"code\":\"no_api\"");
         fplb_core_free(&c);
     }
+
+    /* the steering watchdog (XPSTEER2) */
+    {
+        fplb_gps gps;
+        double w = 1000.0;
+        int i;
+        gps.ctx = NULL;
+        gps.get = g_get;
+        gps.clear = g_clear;
+        CHECK(fplb_core_init(&c, &fms, f_send, NULL, 4.0));
+        fplb_core_set_gps(&c, &gps, 2.0);
+        clear_out();
+        fplb_core_on_connect(&c, &info, w);
+        CHECK(last_of("hello", line, sizeof(line)));
+        CHECK_HAS(line, "\"watchdog_ms\":2000");
+
+        /* the gateway steers: heartbeats keep the flag, 10 Hz ticks for 10 s */
+        gps_flag = 1;
+        gps_clears = 0;
+        for (i = 0; i <= 100; i++) {
+            if (i % 10 == 0) fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":1}", w + i / 10.0);
+            fplb_core_tick(&c, w + i / 10.0);
+        }
+        CHECK(gps_flag == 1 && gps_clears == 0);
+        CHECK(count_of("error") == 0); /* hb has no reply */
+
+        /* the gateway goes silent: kept for 2 s, cleared after, logged once */
+        w += 10.0;
+        fplb_core_tick(&c, w + 1.9);
+        CHECK(gps_flag == 1 && gps_clears == 0);
+        fplb_core_tick(&c, w + 2.1);
+        CHECK(gps_flag == 0 && gps_clears == 1);
+        CHECK_HAS(gps_why, "no line from fix-gateway for 2.1 s");
+        fplb_core_tick(&c, w + 5.0);
+        CHECK(gps_clears == 1);
+        /* the plugin never sets the flag: something else setting it again stays */
+        gps_flag = 1;
+        fplb_core_tick(&c, w + 6.0);
+        CHECK(gps_flag == 1 && gps_clears == 1);
+
+        /* any line counts, not just hb: a push stream keeps it */
+        w += 10.0;
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":1}", w);
+        fplb_core_on_line(&c, "{\"op\":\"get\"}", w + 1.5);
+        fplb_core_tick(&c, w + 3.0);
+        CHECK(gps_flag == 1 && gps_clears == 1);
+        fplb_core_tick(&c, w + 3.6);
+        CHECK(gps_flag == 0 && gps_clears == 2);
+
+        /* steer 0: the gateway gave the needle back itself; silence after is not ours */
+        w += 10.0;
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":1}", w);
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":0}", w + 1.0);
+        gps_flag = 1; /* another add-on's */
+        fplb_core_tick(&c, w + 5.0);
+        CHECK(gps_flag == 1 && gps_clears == 2);
+
+        /* no hb ever (an older gateway): a quiet link never clears */
+        fplb_core_on_disconnect(&c);
+        CHECK(gps_clears == 2);
+        fplb_core_on_connect(&c, &info, w + 6.0);
+        fplb_core_tick(&c, w + 30.0);
+        CHECK(gps_flag == 1 && gps_clears == 2);
+
+        /* the link drops while steering: cleared at once */
+        w += 40.0;
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":1}", w);
+        fplb_core_on_disconnect(&c);
+        CHECK(gps_flag == 0 && gps_clears == 3);
+        CHECK_HAS(gps_why, "disconnected");
+
+        /* a flag that already reads 0 is not written */
+        fplb_core_on_connect(&c, &info, w + 1.0);
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":1}", w + 1.0);
+        fplb_core_tick(&c, w + 4.0);
+        CHECK(gps_clears == 3);
+        fplb_core_free(&c);
+    }
+
+    /* no watchdog set (no override_gps dataref): hello does not offer one */
+    CHECK(fplb_core_init(&c, &fms, f_send, NULL, 4.0));
+    clear_out();
+    fplb_core_on_connect(&c, &info, 0);
+    CHECK(last_of("hello", line, sizeof(line)));
+    CHECK(strstr(line, "watchdog_ms") == NULL);
+    fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":1}", 0);
+    fplb_core_on_disconnect(&c);
+    fplb_core_free(&c);
 
     CHECK_DONE("test_core");
 }
