@@ -110,6 +110,38 @@ static void x_gps_clear(void *ctx, const char *why)
     logf_("override_gps cleared: %s; X-Plane's navigator has the needle again", why, 0);
 }
 
+/* ---- the flight director override and X-Plane's servos, let go of the
+ * same way when the gateway whose inner loop flew them is gone (ATTWDOG1) - */
+
+static const char *const FD_OVERRIDES[] = {
+    "sim/operation/override/override_flightdir",
+    "sim/operation/override/override_flightdir_ptch",
+    "sim/operation/override/override_flightdir_roll",
+};
+#define N_FD (sizeof(FD_OVERRIDES) / sizeof(FD_OVERRIDES[0]))
+static XPLMDataRef override_fd[N_FD];
+static XPLMCommandRef servos_fdir_off;
+
+static int x_fd_get(void *ctx)
+{
+    size_t i;
+    (void)ctx;
+    for (i = 0; i < N_FD; i++)
+        if (override_fd[i] && XPLMGetDatai(override_fd[i])) return 1;
+    return 0;
+}
+
+static void x_fd_clear(void *ctx, const char *why)
+{
+    size_t i;
+    (void)ctx;
+    /* servos first, so X-Plane's own flight director mode never flies */
+    XPLMCommandOnce(servos_fdir_off);
+    for (i = 0; i < N_FD; i++)
+        if (override_fd[i] && XPLMGetDatai(override_fd[i])) XPLMSetDatai(override_fd[i], 0);
+    logf_("flight director override cleared, servos off: %s; the pilot has the airplane", why, 0);
+}
+
 /* ---- state ------------------------------------------------------------- */
 
 static fplb_core core;
@@ -258,7 +290,7 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
     strcpy(outName, "xplane-fpl-bridge");
     strcpy(outSig, "org.aerocommons.xplane-fpl-bridge");
     strcpy(outDesc, "Flight plan crossfill with fix-gateway: load, save, read back, edits, active entry; "
-                    "clears override_gps if a steering fix-gateway goes silent.");
+                    "clears the overrides a fix-gateway set when it goes silent.");
     XPLMEnableFeature("XPLM_USE_NATIVE_PATHS", 1);
 
     memset(&fms, 0, sizeof(fms));
@@ -289,6 +321,25 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
         fplb_core_set_gps(&core, &gps, cfg_watchdog_ms / 1000.0);
     } else {
         XPLMDebugString("xplane-fpl-bridge: no override_gps dataref; the steering watchdog is off\n");
+    }
+    {
+        size_t i;
+        int all = 1;
+        for (i = 0; i < N_FD; i++) {
+            override_fd[i] = XPLMFindDataRef(FD_OVERRIDES[i]);
+            if (!override_fd[i]) all = 0;
+        }
+        servos_fdir_off = XPLMFindCommand("sim/autopilot/servos_fdir_off");
+        if (all && servos_fdir_off) {
+            fplb_override fd;
+            fd.ctx = NULL;
+            fd.get = x_fd_get;
+            fd.clear = x_fd_clear;
+            fplb_core_set_fd(&core, &fd, cfg_watchdog_ms / 1000.0);
+        } else {
+            XPLMDebugString("xplane-fpl-bridge: no flight director override datarefs or "
+                            "servos_fdir_off command; the flight director watchdog is off\n");
+        }
     }
     logf_("version %s, protocol %d", FPLB_VERSION, FPLB_PROTO);
     return 1;

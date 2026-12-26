@@ -122,6 +122,19 @@ static void g_clear(void *ctx, const char *why)
     snprintf(gps_why, sizeof(gps_why), "%s", why);
 }
 
+/* X-Plane's flight director override and servos, as xplane_inner leaves them */
+static int fd_flag;
+static int fd_clears;
+static char fd_why[128];
+static int d_get(void *ctx) { (void)ctx; return fd_flag; }
+static void d_clear(void *ctx, const char *why)
+{
+    (void)ctx;
+    fd_flag = 0;
+    fd_clears++;
+    snprintf(fd_why, sizeof(fd_why), "%s", why);
+}
+
 static fplb_fms make_fms(int api)
 {
     fplb_fms f;
@@ -401,6 +414,106 @@ int main(void)
         fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":1}", w + 1.0);
         fplb_core_tick(&c, w + 4.0);
         CHECK(gps_clears == 3);
+        fplb_core_free(&c);
+    }
+
+    /* the flight director watchdog (ATTWDOG1) */
+    {
+        fplb_gps gps;
+        fplb_override fd;
+        double w = 1000.0;
+        int i;
+        gps.ctx = fd.ctx = NULL;
+        gps.get = g_get;
+        gps.clear = g_clear;
+        fd.get = d_get;
+        fd.clear = d_clear;
+        CHECK(fplb_core_init(&c, &fms, f_send, NULL, 4.0));
+        fplb_core_set_gps(&c, &gps, 2.0);
+        fplb_core_set_fd(&c, &fd, 2.0);
+        clear_out();
+        fplb_core_on_connect(&c, &info, w);
+        CHECK(last_of("hello", line, sizeof(line)));
+        CHECK_HAS(line, "\"watchdog_ms\":2000");
+        CHECK_HAS(line, "\"watchdog_fd\":1");
+
+        /* xplane_inner is engaged: heartbeats keep it, 10 Hz ticks for 10 s */
+        gps_flag = 0;
+        gps_clears = 0;
+        fd_flag = 1;
+        fd_clears = 0;
+        for (i = 0; i <= 100; i++) {
+            if (i % 10 == 0) fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":0,\"fd\":1}", w + i / 10.0);
+            fplb_core_tick(&c, w + i / 10.0);
+        }
+        CHECK(fd_flag == 1 && fd_clears == 0);
+        CHECK(count_of("error") == 0);
+
+        /* the gateway goes silent: kept for 2 s, let go after, once */
+        w += 10.0;
+        fplb_core_tick(&c, w + 1.9);
+        CHECK(fd_flag == 1 && fd_clears == 0);
+        fplb_core_tick(&c, w + 2.1);
+        CHECK(fd_flag == 0 && fd_clears == 1);
+        CHECK_HAS(fd_why, "no line from fix-gateway for 2.1 s");
+        CHECK(gps_clears == 0); /* the gateway did not steer the needle */
+        fplb_core_tick(&c, w + 5.0);
+        CHECK(fd_clears == 1);
+        /* never set by the plugin: a pilot or add-on setting it again stays */
+        fd_flag = 1;
+        fplb_core_tick(&c, w + 6.0);
+        CHECK(fd_flag == 1 && fd_clears == 1);
+
+        /* both held: one silence lets go of both */
+        w += 10.0;
+        gps_flag = 1;
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":1,\"fd\":1}", w);
+        fplb_core_tick(&c, w + 2.1);
+        CHECK(fd_flag == 0 && fd_clears == 2);
+        CHECK(gps_flag == 0 && gps_clears == 1);
+
+        /* fd 0: xplane_inner let go itself; silence after is not ours */
+        w += 10.0;
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":0,\"fd\":1}", w);
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":0,\"fd\":0}", w + 1.0);
+        fd_flag = 1; /* the pilot's own, or another add-on's */
+        fplb_core_tick(&c, w + 5.0);
+        CHECK(fd_flag == 1 && fd_clears == 2);
+
+        /* an hb with no fd (a gateway before ATTWDOG1) holds nothing */
+        w += 10.0;
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":0}", w);
+        fplb_core_tick(&c, w + 5.0);
+        CHECK(fd_flag == 1 && fd_clears == 2);
+
+        /* the link drops while engaged: let go at once */
+        w += 10.0;
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":0,\"fd\":1}", w);
+        fplb_core_on_disconnect(&c);
+        CHECK(fd_flag == 0 && fd_clears == 3);
+        CHECK_HAS(fd_why, "disconnected");
+
+        /* already let go (the gateway released it before dying): nothing is pressed */
+        fplb_core_on_connect(&c, &info, w + 1.0);
+        fplb_core_on_line(&c, "{\"op\":\"hb\",\"steer\":0,\"fd\":1}", w + 1.0);
+        fplb_core_tick(&c, w + 4.0);
+        CHECK(fd_clears == 3);
+        fplb_core_free(&c);
+    }
+
+    /* no flight director watchdog: hello does not say it has one */
+    {
+        fplb_gps gps;
+        gps.ctx = NULL;
+        gps.get = g_get;
+        gps.clear = g_clear;
+        CHECK(fplb_core_init(&c, &fms, f_send, NULL, 4.0));
+        fplb_core_set_gps(&c, &gps, 2.0);
+        clear_out();
+        fplb_core_on_connect(&c, &info, 0);
+        CHECK(last_of("hello", line, sizeof(line)));
+        CHECK_HAS(line, "\"watchdog_ms\":2000");
+        CHECK(strstr(line, "watchdog_fd") == NULL);
         fplb_core_free(&c);
     }
 
