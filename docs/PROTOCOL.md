@@ -41,7 +41,7 @@ used). Requests name a plan as `"plan": "primary" | "approach"` plus
 | `rollback` | `gen`? | Reloads the rollback copy (the plan before the latest push), then restores each plan's active entry | `ack` now; `rolled_back` after the settle time |
 | `set_dest` | `plan`, `index`, `device`? | Fly toward entry `index`, on the leg from `index - 1` | `ack` |
 | `direct_to` | `plan`, `index`, `device`? | Fly direct from present position to entry `index` | `ack` |
-| `hb` | `steer` (0 or 1) | Arms or disarms the steering watchdog (below) | none |
+| `hb` | `steer` (0 or 1), `fd` (0 or 1)? | Arms or disarms the steering and flight director watchdogs (below) | none |
 
 A push or rollback that is still settling refuses another (`busy`).
 
@@ -54,7 +54,7 @@ Every message has a `type`.
 ```json
 {"type":"hello","proto":1,"plugin":"0.1.0","xplane":12400,"xplm":420,
  "aircraft":"Cirrus SR22.acf","api":true,
- "device0":{"save_len":812,"count":[6,0,9,0]},"settle_ms":4000,"watchdog_ms":2000}
+ "device0":{"save_len":812,"count":[6,0,9,0]},"settle_ms":4000,"watchdog_ms":2000,"watchdog_fd":1}
 ```
 
 - `api: false` means this X-Plane has no flight plan API (before 12.1). Every
@@ -103,6 +103,7 @@ Codes: `bad_message`, `unknown_op`, `busy`, `no_api`, `bad_index`,
 - `watchdog_ms` (plugin 0.2.0 and later) says the plugin watches fix-gateway's
   heartbeat; fix-gateway sends `hb` only to a plugin that says so, since an
   older one answers it `unknown_op`.
+- `watchdog_fd` (plugin 0.3.0 and later) says the plugin also watches `fd`.
 
 **`hb`**: `{"type":"hb","seq":42}` once a second. A link with no line for a few
 seconds is lost.
@@ -128,8 +129,32 @@ sets the flag, and never touches it unless fix-gateway said it steers, so a
 flag another add-on owns is left alone. A flag that already reads 0 is not
 written.
 
-Not covered: with crossfill off in fix-gateway (`XFILL` 0) there is no link
-and no heartbeat, and a dead gateway still leaves the flag set.
+## The flight director watchdog (ATTWDOG1)
+
+fix-gateway's `xplane_inner` plugin flies X-Plane's servos through
+`sim/operation/override/override_flightdir`, writing the flight director's
+pitch and bank at 20 Hz (fix-gateway ATTX1). X-Plane flies the last pitch and
+bank written for as long as the override stays set (fix-gateway XPB-035), so
+a gateway that died engaged would leave the airplane in a held attitude.
+
+So the same `hb` carries `fd` 1 while `xplane_inner` holds the override, and
+`fd` 0 when it does not. When the latest `hb` said `fd` 1 and the link then
+drops or goes quiet for `watchdog_ms`, the plugin
+
+- runs `sim/autopilot/servos_fdir_off`, so X-Plane's servos and flight
+  director are off, and then
+- writes 0 to `override_flightdir`, `override_flightdir_ptch` and
+  `override_flightdir_roll`, each that reads set,
+
+and logs it. The rules are the GPS flag's: once per loss, never set, left
+alone unless fix-gateway said `fd` 1, and nothing is done when all three
+already read 0 (fix-gateway let go itself). An `hb` without `fd` is `fd` 0.
+Without the three datarefs or the command the watchdog is off, and `hello`
+carries no `watchdog_fd`.
+
+Not covered: with crossfill off in fix-gateway (no `crossfill:` block, so no
+link) there is no heartbeat, and a dead gateway still leaves either override
+set.
 
 ## Edit detection
 
